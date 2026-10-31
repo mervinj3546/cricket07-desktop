@@ -1,5 +1,5 @@
 // Gameplay tuning, applied by names.js to the app's copy of Data/data.gob: settings realEdges ("Realistic edges")
-// and realSixes ("Realistic sixes").
+// and realSixes ("Realistic sixes"), and realSpeeds ("Real bowler speeds", with the current squads).
 //
 // The edge table (an XML file in the archive, written by HB Studios) scales each shot's chance of an edge, by
 // batter (Human, CPU), match length, difficulty and timing zone (Start, Early, Ideal, Late, End; Start and End
@@ -105,4 +105,56 @@ function shotPatch(bytes, SHOTS) {
   return res;
 }
 
-if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch, shotPatch };
+// The fast-bowler list (another XML file) gives some bowlers their own top speed: MaxFake (mph, what the overlay
+// shows) and MaxReal (m/s, the actual ball). It names 2006 bowlers by their player record, and the current squads put
+// each 2026 player into a 2006 player's record, so whoever took Shoaib Akhtar's or Brett Lee's record bowled at
+// 100 mph while today's quicks had no entry. With Real bowler speeds on (and the current squads), entries for records
+// that now hold a 2026 player are dropped, and the 2026 quicks below are added at about their fastest recorded
+// speeds (mph, rounded). Legends sides keep their 2006 speeds: those players keep their own records.
+const SPEEDS_ENTRY = '6db25817c37163921676c2d9be05214e.xml';
+const BOWLER_SPEEDS = {
+  'J.Bumrah': 95, 'M.Siraj': 91, 'P.Krishna': 92,
+  'P.Cummins': 94, 'M.Starc': 99, 'J.Hazlewood': 90,
+  'J.Archer': 97, 'M.Wood': 99, 'G.Atkinson': 96, 'B.Carse': 94,
+  'Shaheen Afridi': 94, 'Naseem Shah': 95, 'Haris Rauf': 98,
+  'K.Rabada': 97, 'A.Nortje': 98, 'G.Coetzee': 96, 'L.Ngidi': 94, 'M.Jansen': 92, 'N.Burger': 93,
+  'K.Jamieson': 92, "W.O'Rourke": 94, 'B.Sears': 93,
+  'M.Pathirana': 96, 'L.Kumara': 96,
+  'Alzarri Joseph': 96, 'Shamar Joseph': 96, 'J.Seales': 94,
+  'Taskin Ahmed': 94, 'Nahid Rana': 96,
+  'B.Muzarabani': 92,
+};
+
+// The fast-bowler list for the patched player table 'out' (bytes in, bytes out), or null if it isn't laid out as
+// expected. Player table layout as in squads.js: records of 360 bytes from offset 4 (id: int16 at +0, name: 16 bytes
+// at +4), team blocks of 2808 bytes from 432004 (20 int16 player ids).
+function speedsPatch(bytes, out, SQUADS, SPEEDS) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  const REC = 360, BASE = 4, PLAYERS = 1200, TEAMS = 432004, TEAM = 2808;
+  const i16 = (o) => ((out[o] | out[o + 1] << 8) << 16) >> 16;
+  const recOf = new Map();
+  for (let i = 0; i < PLAYERS; i++) { const id = i16(BASE + i * REC); if (id && !recOf.has(id)) recOf.set(id, i); }
+  const nameOf = (id) => { const s = BASE + recOf.get(id) * REC + 4; let n = ''; for (let k = s; k < s + 16 && out[k]; k++) n += String.fromCharCode(out[k]); return n; };
+  // the records that now hold the 2026 squads
+  const now = new Set();
+  for (const t of SQUADS.teams) for (let k = 0; k < 20; k++) { const id = i16(TEAMS + t.team * TEAM + 2 * k); if (recOf.has(id)) now.add(id); }
+  const lines = text.split('\n');
+  const end = lines.findIndex((l) => /<\/Root>/.test(l));
+  if (end < 0 || !lines.some((l) => /<Bowler\s+ID\s*=/.test(l))) return null;
+  const eol = /\r$/.test(lines[0]) ? '\r' : '';
+  const kept = lines.filter((l, i) => { const m = /<Bowler\s+ID\s*="(\d+)"/.exec(l); return i >= end || !m || !now.has(+m[1]); });
+  const added = [];
+  for (const id of now) {
+    const name = nameOf(id), mph = SPEEDS[name];
+    if (mph) added.push(`\t<Bowler ID ="${id}" MaxFake = "${mph}" MaxReal = "${(mph * 0.44704).toFixed(2)}"/>\t<!-- ${name} (2026)--/-->${eol}`);
+  }
+  const at = kept.findIndex((l) => /<\/Root>/.test(l));
+  const res = kept.slice(0, at).concat(added, kept.slice(at)).join('\n');
+  const outBytes = new Uint8Array(res.length);
+  for (let i = 0; i < res.length; i++) outBytes[i] = res.charCodeAt(i) & 255;
+  return outBytes;
+}
+
+if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch, shotPatch,
+  SPEEDS_ENTRY, BOWLER_SPEEDS, speedsPatch };
