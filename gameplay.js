@@ -1,4 +1,5 @@
-// Gameplay tuning, applied by names.js to the app's copy of Data/data.gob (setting realEdges, "Realistic edges").
+// Gameplay tuning, applied by names.js to the app's copy of Data/data.gob: settings realEdges ("Realistic edges")
+// and realSixes ("Realistic sixes").
 //
 // The edge table (an XML file in the archive, written by HB Studios) scales each shot's chance of an edge, by
 // batter (Human, CPU), match length, difficulty and timing zone (Start, Early, Ideal, Late, End; Start and End
@@ -50,4 +51,33 @@ function edgesPatch(bytes, TUNING) {
   return res;
 }
 
-if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch };
+// The six-hit timing table (another XML file in the archive) shrinks the timing window for a six by a fraction,
+// by format (Limited overs, Unlimited = Tests) and difficulty: 0.25 means a 25% smaller window than an ordinary
+// shot's. The original asks little extra for a six on the easier settings, and not much more in Tests than in
+// one-day games. This table asks for a cleaner hit throughout, more so in Tests and on the harder settings.
+const SIXES_ENTRY = '25fc60848f89da6d94ccb6995fd808ba.xml';
+const SIX_TUNING = {
+  Limited: { Very_Easy: 0.15, Easy: 0.25, Medium: 0.35, Hard: 0.45, Very_Hard: 0.55 },
+  Unlimited: { Very_Easy: 0.25, Easy: 0.35, Medium: 0.5, Hard: 0.6, Very_Hard: 0.7 },
+};
+
+// The six-hit table with SIX_TUNING's values (bytes in, bytes out), or null if the file isn't laid out as expected.
+function sixesPatch(bytes, TUNING) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  let format = null, rows = 0;
+  const out = text.split('\n').map((line) => {
+    if (/<Limited>/.test(line)) format = 'Limited';
+    else if (/<Unlimited>/.test(line)) format = 'Unlimited';
+    const m = /^(\s*)<(Very_Easy|Easy|Medium|Hard|Very_Hard)\s+Mod\s*=\s*"[^"]*"\s*\/>(\s*)$/.exec(line);
+    if (!m || !format) return line;
+    rows++;
+    return `${m[1]}<${m[2]} Mod = "${TUNING[format][m[2]].toFixed(2)}"/>${m[3]}`;
+  }).join('\n');
+  if (rows !== 10) return null;   // 5 difficulties, for Limited and Unlimited
+  const res = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) res[i] = out.charCodeAt(i) & 255;
+  return res;
+}
+
+if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch };
