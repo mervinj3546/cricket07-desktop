@@ -12,6 +12,7 @@ const { takeScreenshot, showScreenshots } = require('./screenshot');
 const { names, stateFor } = require('./names');
 const updates = require('./updates');
 const diagnostics = require('./diagnostics');
+const sessionLog = require('./sessionlog');
 
 const REMOTE = 'https://cricket07.dhaiwat.com/';
 const SCHEME = 'c07';
@@ -188,6 +189,7 @@ async function startGame(beforePlay) {
   if (win.webContents.getURL()) endPage();
   applied = settings();
   diagnostics.log('starting the game:', gfxQuery(applied) || '(default graphics)');
+  sessionLog.gameStart(applied);
   await win.loadURL(START_URL + '?' + gfxQuery(applied)).catch((err) => diagnostics.log('page load:', err.message));
   logAdapter();
   let lastStatus = '';
@@ -386,6 +388,7 @@ function createWindow() {
     if (run) { event.preventDefault(); run(); }
   });
 
+  sessionLog.watch(win);
   startGame();
   autoCheckUpdates();   // once per launch, whether or not the game starts (a newer engine may be the fix)
 }

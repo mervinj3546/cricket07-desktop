@@ -16,6 +16,7 @@
     "productName": "Cricket 07 for Mac",
     "files": [
       "main.js",
+      "sessionlog.js",
       "saves.js",
       "screenshot.js",
       "names.js",
