@@ -59,6 +59,12 @@ const SIXES_ENTRY = '25fc60848f89da6d94ccb6995fd808ba.xml';
 const SIX_TUNING = {
   Limited: { Very_Easy: 0.15, Easy: 0.25, Medium: 0.35, Hard: 0.45, Very_Hard: 0.55 },
   Unlimited: { Very_Easy: 0.25, Easy: 0.35, Medium: 0.5, Hard: 0.6, Very_Hard: 0.7 },
+  // The CPU doesn't time its shots, so the table above doesn't touch its sixes. Each of the game's shots (830 XML
+  // files, listed in shot-attributes.json) has AI values for an attempt to hit it for six: EdgeModifier6 (the
+  // chance of an edge or miscue; the original is the same as the ordinary shot's on every file, so a slog risks
+  // nothing extra) and Reward6 (how much the CPU values the attempt). A six attempt edges 50% more often, and the
+  // CPU values it a quarter less.
+  Shots: { edge6: 1.5, reward6: 0.75 },
 };
 
 // The six-hit table with SIX_TUNING's values (bytes in, bytes out), or null if the file isn't laid out as expected.
@@ -80,4 +86,23 @@ function sixesPatch(bytes, TUNING) {
   return res;
 }
 
-if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch };
+// One shot file with Shots' changes to its six-attempt values (bytes in, bytes out), or null if it has no AI line
+// laid out as expected.
+function shotPatch(bytes, SHOTS) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  const line = /<AI\s[^>]*\/>/.exec(text);
+  if (!line) return null;
+  const num = (name) => { const m = new RegExp('\\s' + name + '="(-?[0-9.]+)"').exec(line[0]); return m ? +m[1] : null; };
+  const edge = num('EdgeModifier'), reward6 = num('Reward6');
+  if (edge === null || num('EdgeModifier6') === null || reward6 === null) return null;
+  const ai = line[0]
+    .replace(/(\sEdgeModifier6=")-?[0-9.]+"/, (_m, a) => `${a}${Math.round(edge * SHOTS.edge6)}"`)
+    .replace(/(\sReward6=")-?[0-9.]+"/, (_m, a) => `${a}${(reward6 * SHOTS.reward6).toFixed(6)}"`);
+  const out = text.slice(0, line.index) + ai + text.slice(line.index + line[0].length);
+  const res = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) res[i] = out.charCodeAt(i) & 255;
+  return res;
+}
+
+if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch, shotPatch };

@@ -11,10 +11,12 @@ const path = require('path');
 const NAMES = JSON.parse(fs.readFileSync(path.join(__dirname, 'real-names.json'), 'utf8'));
 const SQUADS = JSON.parse(fs.readFileSync(path.join(__dirname, 'squads-2026.json'), 'utf8'));
 const { applySquads, legendsPatch, tintFsh } = require('./squads');
-const { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch } = require('./gameplay');
+const { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch, shotPatch } = require('./gameplay');
+// the game's 830 shot files (Realistic sixes changes their six-attempt values)
+const SHOT_FILES = JSON.parse(fs.readFileSync(path.join(__dirname, 'shot-attributes.json'), 'utf8'));
 // Fingerprint of the edge tuning: a game patched with older values is rebuilt when it changes
 const ED_VER = require('crypto').createHash('md5').update(JSON.stringify(EDGE_TUNING) + edgesPatch.toString()).digest('hex').slice(0, 8);
-const SX_VER = require('crypto').createHash('md5').update(JSON.stringify(SIX_TUNING) + sixesPatch.toString()).digest('hex').slice(0, 8);
+const SX_VER = require('crypto').createHash('md5').update(JSON.stringify(SIX_TUNING) + sixesPatch.toString() + shotPatch.toString()).digest('hex').slice(0, 8);
 const md5 = (t) => require('crypto').createHash('md5').update(t).digest('hex');
 // Legends kits: each Legends side's slot kit files (archive names are the MD5 of the path without its extension)
 // get the country's kit, recoloured (tint) or as it is
@@ -25,10 +27,11 @@ const KITS = SQUADS.legends.teams.flatMap((t) => KIT_FILES.map((k) => ({ entry: 
 const SQ_VER = require('crypto').createHash('md5').update(JSON.stringify(SQUADS) + applySquads.toString() + legendsPatch.toString() + tintFsh.toString()).digest('hex').slice(0, 8);
 
 const PAGE_JS = `async (NAMES, SQUADS, LIB, KITS, want) => {
-  const { applySquads, legendsPatch, tintFsh, edgesPatch, EDGES_ENTRY, EDGE_TUNING, sixesPatch, SIXES_ENTRY, SIX_TUNING } = LIB;
+  const { applySquads, legendsPatch, tintFsh, edgesPatch, EDGES_ENTRY, EDGE_TUNING, sixesPatch, SIXES_ENTRY, SIX_TUNING, shotPatch, SHOT_FILES } = LIB;
+  const SHOTS = new Set(SHOT_FILES);
   const ENTRY = '113964e05e69ab31d264fb8f15c58e5c.cdf', REC = 360, MARK = '.names-original.json';
-  // team list, kits, menu screens, kit textures (Legends); the edge and six-hit tables (Realistic edges, sixes)
-  const EXTRA = legendsPatch('entries').concat(KITS.map((k) => k.entry), EDGES_ENTRY, SIXES_ENTRY);
+  // team list, kits, menu screens, kit textures (Legends); the edge and six-hit tables and the shot files (Realistic edges, sixes)
+  const EXTRA = legendsPatch('entries').concat(KITS.map((k) => k.entry), EDGES_ENTRY, SIXES_ENTRY, SHOT_FILES);
   const root = await navigator.storage.getDirectory();
   let dir, fh;
   try { dir = await root.getDirectoryHandle('c07game'); fh = await (await dir.getDirectoryHandle('Data')).getFileHandle('data.gob'); }
@@ -151,6 +154,7 @@ const PAGE_JS = `async (NAMES, SQUADS, LIB, KITS, want) => {
     }
     const changed = n === EDGES_ENTRY ? want.edges && edgesPatch(await original(...m.extra[n]), EDGE_TUNING)
       : n === SIXES_ENTRY ? want.sixes && sixesPatch(await original(...m.extra[n]), SIX_TUNING)
+      : SHOTS.has(n) ? want.sixes && shotPatch(await original(...m.extra[n]), SIX_TUNING.Shots)
       : want.legends && legendsPatch(n, await original(...m.extra[n]), SQUADS);
     if (changed) files.push([where[n].pos, pack(changed)]);
     else resets.push([where[n].pos, ...m.extra[n]]);
@@ -183,7 +187,8 @@ function names(win, want) {
     edges: want.edges ? ED_VER : false, sixes: want.sixes ? SX_VER : false };
   const lib = `({ applySquads: ${applySquads.toString()}, legendsPatch: ${legendsPatch.toString()}, tintFsh: ${tintFsh.toString()},
     edgesPatch: ${edgesPatch.toString()}, EDGES_ENTRY: ${JSON.stringify(EDGES_ENTRY)}, EDGE_TUNING: ${JSON.stringify(EDGE_TUNING)},
-    sixesPatch: ${sixesPatch.toString()}, SIXES_ENTRY: ${JSON.stringify(SIXES_ENTRY)}, SIX_TUNING: ${JSON.stringify(SIX_TUNING)} })`;
+    sixesPatch: ${sixesPatch.toString()}, SIXES_ENTRY: ${JSON.stringify(SIXES_ENTRY)}, SIX_TUNING: ${JSON.stringify(SIX_TUNING)},
+    shotPatch: ${shotPatch.toString()}, SHOT_FILES: ${JSON.stringify(SHOT_FILES)} })`;
   return win.webContents.executeJavaScript(
     `(${PAGE_JS})(${JSON.stringify(NAMES)}, ${JSON.stringify(SQUADS)}, ${lib}, ${JSON.stringify(KITS)}, ${JSON.stringify(want)})`);
 }
