@@ -1,5 +1,5 @@
 // Gameplay tuning, applied by names.js to the app's copy of Data/data.gob: settings realEdges ("Realistic edges")
-// and realSixes ("Realistic sixes"), and realSpeeds ("Real bowler speeds", with the current squads).
+// and realSixes ("Realistic sixes"), realMisses ("Play and miss"), and realSpeeds ("Real bowler speeds", with the current squads).
 //
 // The edge table (an XML file in the archive, written by HB Studios) scales each shot's chance of an edge, by
 // batter (Human, CPU), match length, difficulty and timing zone (Start, Early, Ideal, Late, End; Start and End
@@ -29,8 +29,30 @@ const EDGE_TUNING = {
   },
 };
 
-// The edge table with EDGE_TUNING's values (bytes in, bytes out), or null if the file isn't laid out as expected
-// (then the original stays).
+// The miss table (another XML file, laid out like the edge table) changes the chance of missing the ball: 0 leaves it
+// as it is, 0.4 means 40% more. It is all zeros in the original, so a mistimed shot is no more likely to be beaten
+// than a perfect one. Play and miss: the worse the timing, the likelier the ball beats the bat; for you that grows
+// with difficulty, for the CPU it shrinks (an easy CPU gets beaten more, a hard one less). edgesPatch writes it.
+const MISS_ENTRY = '4bb869e6ec78be4f6cdfd521487abba2.xml';
+const MISS_TUNING = {
+  Human: {
+    Very_Easy: [0.1, 0, 0, 0, 0.1],
+    Easy: [0.2, 0.05, 0, 0.05, 0.2],
+    Medium: [0.35, 0.1, 0, 0.1, 0.35],
+    Hard: [0.5, 0.2, 0, 0.2, 0.5],
+    Very_Hard: [0.6, 0.3, 0.05, 0.3, 0.6],
+  },
+  CPU: {
+    Very_Easy: [0.6, 0.3, 0.05, 0.3, 0.6],
+    Easy: [0.5, 0.25, 0.05, 0.25, 0.5],
+    Medium: [0.4, 0.2, 0, 0.2, 0.4],
+    Hard: [0.3, 0.1, 0, 0.1, 0.3],
+    Very_Hard: [0.2, 0.05, 0, 0.05, 0.2],
+  },
+};
+
+// The edge table with EDGE_TUNING's values, or the miss table with MISS_TUNING's (bytes in, bytes out), or null if the
+// file isn't laid out as expected (then the original stays).
 function edgesPatch(bytes, TUNING) {
   let text = '';
   for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
@@ -157,4 +179,4 @@ function speedsPatch(bytes, out, SQUADS, SPEEDS) {
 }
 
 if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch, shotPatch,
-  SPEEDS_ENTRY, BOWLER_SPEEDS, speedsPatch };
+  SPEEDS_ENTRY, BOWLER_SPEEDS, speedsPatch, MISS_ENTRY, MISS_TUNING };
