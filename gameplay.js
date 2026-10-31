@@ -1,6 +1,6 @@
 // Gameplay tuning, applied by names.js to the app's copy of Data/data.gob: settings realEdges ("Realistic edges")
 // and realSixes ("Realistic sixes"), realMisses ("Play and miss"), realPitches ("Pitch character"),
-// moreWeather ("Weather variety"), and realSpeeds ("Real bowler speeds", with the current squads).
+// moreWeather ("Weather variety"), realBatPads ("Bat-pad catches"), and realSpeeds ("Real bowler speeds", with the current squads).
 //
 // The edge table (an XML file in the archive, written by HB Studios) scales each shot's chance of an edge, by
 // batter (Human, CPU), match length, difficulty and timing zone (Start, Early, Ideal, Late, End; Start and End
@@ -250,6 +250,53 @@ function weatherPatch(bytes, TUNING) {
   return res;
 }
 
+// The bat-pad table (another XML file, laid out like the edge table) changes the chance of the ball going bat-pad,
+// the close catchers' chance: 0 leaves it as it is, 0.4 means 40% more. All zeros in the original. Bat-pad catches:
+// the worse the timing, the likelier, for you more so on harder difficulties, for the CPU on easier ones; and
+// strongest in Tests (close fielders), half as strong in 40-50 over games and 30% in 20 overs or fewer.
+const BATPAD_ENTRY = 'd011861aa745e6e118a85d8fd954506c.xml';
+const BATPAD_TUNING = {
+  Human: {
+    Very_Easy: [0.1, 0, 0, 0, 0.1],
+    Easy: [0.2, 0.05, 0, 0.05, 0.2],
+    Medium: [0.3, 0.1, 0, 0.1, 0.3],
+    Hard: [0.45, 0.15, 0, 0.15, 0.45],
+    Very_Hard: [0.55, 0.25, 0.05, 0.25, 0.55],
+  },
+  CPU: {
+    Very_Easy: [0.55, 0.25, 0.05, 0.25, 0.55],
+    Easy: [0.45, 0.2, 0.05, 0.2, 0.45],
+    Medium: [0.35, 0.15, 0, 0.15, 0.35],
+    Hard: [0.25, 0.1, 0, 0.1, 0.25],
+    Very_Hard: [0.15, 0.05, 0, 0.05, 0.15],
+  },
+  scale: { UnlimitedOvers: 1, FiftyOvers: 0.5, FourtyFiveOvers: 0.5, FourtyOvers: 0.5, TwentyOvers: 0.3, TenOvers: 0.3, FiveOvers: 0.3 },
+};
+
+// The bat-pad table with BATPAD_TUNING's values, scaled by match length (bytes in, bytes out), or null if it isn't
+// laid out as expected.
+function batpadPatch(bytes, TUNING) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  const ZONES = ['Start', 'Early', 'Ideal', 'Late', 'End'];
+  let who = null, overs = null, rows = 0;
+  const out = text.split('\n').map((line) => {
+    if (/<Human>/.test(line)) who = 'Human';
+    else if (/<CPU>/.test(line)) who = 'CPU';
+    const o = /<(\w+Overs)>/.exec(line);
+    if (o) overs = o[1];
+    const m = /^(\s*)<(Very_Easy|Easy|Medium|Hard|Very_Hard)\s[^>]*\/>(\r?)$/.exec(line);
+    if (!m || !who || !(overs in TUNING.scale)) return line;
+    rows++;
+    const v = TUNING[who][m[2]].map((x) => +(x * TUNING.scale[overs]).toFixed(3));
+    return `${m[1]}<${m[2]} ${ZONES.map((z, k) => `${z} = "${v[k]}"`).join(' ')} />${m[3]}`;
+  }).join('\n');
+  if (rows !== 70) return null;
+  const res = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) res[i] = out.charCodeAt(i) & 255;
+  return res;
+}
+
 if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch, shotPatch,
   SPEEDS_ENTRY, BOWLER_SPEEDS, speedsPatch, MISS_ENTRY, MISS_TUNING, PITCH_ENTRY, PITCH_TUNING, pitchPatch, WEATHER_ENTRY, WEATHER_TUNING,
-  weatherPatch };
+  weatherPatch, BATPAD_ENTRY, BATPAD_TUNING, batpadPatch };
