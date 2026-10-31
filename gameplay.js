@@ -1,5 +1,6 @@
 // Gameplay tuning, applied by names.js to the app's copy of Data/data.gob: settings realEdges ("Realistic edges")
-// and realSixes ("Realistic sixes"), realMisses ("Play and miss"), and realSpeeds ("Real bowler speeds", with the current squads).
+// and realSixes ("Realistic sixes"), realMisses ("Play and miss"), realPitches ("Pitch character"),
+// moreWeather ("Weather variety"), and realSpeeds ("Real bowler speeds", with the current squads).
 //
 // The edge table (an XML file in the archive, written by HB Studios) scales each shot's chance of an edge, by
 // batter (Human, CPU), match length, difficulty and timing zone (Start, Early, Ideal, Late, End; Start and End
@@ -178,5 +179,77 @@ function speedsPatch(bytes, out, SQUADS, SPEEDS) {
   return outBytes;
 }
 
+// The delivery table (another XML file) sets, for each of 35 delivery types on each of 6 pitch types, the ball's
+// sideways movement (SideSpin: spin for spinners, seam for cutters) and the pitch's hardness (its bounce). Some of it
+// runs against how pitches play: a damp pitch seams least, a hard one turns more than a normal one, and a dusty one
+// bounces more than a green one for the quicks. Pitch character scales those values per pitch type (Normal and Wet
+// stay as they are): green seams and carries, dusty turns and keeps low, hard is pace and bounce, damp seams.
+const PITCH_ENTRY = 'cc7e3c04d4e7cb0f30d6d6e99904efb9.xml';
+const PITCH_TUNING = {
+  spin: { Green: 0.8, Dusty: 1.1, Hard: 0.78, Damp: 0.85 },    // OFFSPIN_*, LEGSPIN_* SideSpin
+  seam: { Green: 1.15, Dusty: 1.2, Damp: 2 },                  // *_OFFCUTTER, *_LEGCUTTER SideSpin
+  paceBounce: { Green: 1.05, Dusty: 0.85 },                    // FAST_*, MFAST_*, MEDIUM_* hardness
+};
+
+// The delivery table with PITCH_TUNING's changes (bytes in, bytes out), or null if it isn't laid out as expected.
+function pitchPatch(bytes, TUNING) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  let kind = null, pitch = null, seen = 0;
+  const out = text.split('\n').map((line) => {
+    const d = /^(\s*<Delivery\s+type="(\w+)"[^>]*?hardness=")([\d.]+)("[^>]*pitchtype="(\w+)"[^>]*>)(\s*)$/.exec(line);
+    if (d) {
+      seen++;
+      const type = d[2];
+      pitch = d[5];
+      kind = /^(OFFSPIN|LEGSPIN)_/.test(type) ? 'spin' : /_(OFFCUTTER|LEGCUTTER)$/.test(type) ? 'seam' : null;
+      const bounce = /^(FAST|MFAST|MEDIUM)_/.test(type) && TUNING.paceBounce[pitch];
+      return bounce ? `${d[1]}${(+d[3] * bounce).toFixed(6)}${d[4]}${d[6]}` : line;
+    }
+    const s = /^(\s*<SideSpin\s+min=")(-?\d+)("\s+max=")(-?\d+)("\s+default=")(-?\d+)("\s*\/>)(\s*)$/.exec(line);
+    const f = s && kind && TUNING[kind][pitch];
+    if (!f) return line;
+    const k = (v) => Math.round(+v * f);
+    return `${s[1]}${k(s[2])}${s[3]}${k(s[4])}${s[5]}${k(s[6])}${s[7]}${s[8]}`;
+  }).join('\n');
+  if (seen !== 210) return null;   // 35 delivery types x 6 pitch types
+  const res = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) res[i] = out.charCodeAt(i) & 255;
+  return res;
+}
+
+// The weather table (another XML file) says which weather, pitch and temperature each ground can have. It leaves out
+// overcast days at most grounds outside England and New Zealand, and humid ones in England and New Zealand. Weather
+// variety allows them; night games and pitch types are left alone (a ground without them may lack the graphics).
+const WEATHER_ENTRY = '101ed25c9898b17a3d7be05a8cf97d95.xml';
+const WEATHER_TUNING = {
+  Overcast: ['adelaide', 'brisbane', 'perth', 'kolkata', 'dhaka', 'cape town', 'johannesburg', 'kandy', 'barbados', 'harare'],
+  Humid: ['birmingham', 'bristol', 'canterbury', 'cardiff', 'chelmsford', 'chester-le-street', 'derby', 'hove', 'leeds', 'leicester',
+    "lord's", 'manchester', 'northampton', 'nottingham', 'southampton', 'taunton', 'the oval', 'worcester', 'auckland', 'christchurch'],
+  Mild: ['adelaide', 'brisbane', 'hobart', 'melbourne', 'perth', 'sydney', 'barbados'],
+};
+
+// The weather table with WEATHER_TUNING's grounds allowed those conditions (bytes in, bytes out), or null if it isn't
+// laid out as expected.
+function weatherPatch(bytes, TUNING) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  let seen = 0;
+  const out = text.split('\n').map((line) => {
+    const m = /<stadium\s+Name\s*=\s*"([^"]+)"/.exec(line);
+    if (!m) return line;
+    seen++;
+    let l = line;
+    for (const [cond, grounds] of Object.entries(TUNING))
+      if (grounds.includes(m[1])) l = l.replace(new RegExp(`(\\s${cond}\\s*=\\s*")0"`), '$11"');
+    return l;
+  }).join('\n');
+  if (seen < 30) return null;
+  const res = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) res[i] = out.charCodeAt(i) & 255;
+  return res;
+}
+
 if (typeof module !== 'undefined') module.exports = { EDGES_ENTRY, EDGE_TUNING, edgesPatch, SIXES_ENTRY, SIX_TUNING, sixesPatch, shotPatch,
-  SPEEDS_ENTRY, BOWLER_SPEEDS, speedsPatch, MISS_ENTRY, MISS_TUNING };
+  SPEEDS_ENTRY, BOWLER_SPEEDS, speedsPatch, MISS_ENTRY, MISS_TUNING, PITCH_ENTRY, PITCH_TUNING, pitchPatch, WEATHER_ENTRY, WEATHER_TUNING,
+  weatherPatch };
