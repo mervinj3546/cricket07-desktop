@@ -7,7 +7,7 @@ const diagnostics = require('./diagnostics');
 
 // the settings that change the game's data or play (the graphics ones are logged by main.js)
 function gameStart(s) {
-  diagnostics.log('gameplay settings:', { names: s.realNames, squads: s.squads2026, legends: s.legends2006, edges: s.realEdges, sixes: s.realSixes,
+  diagnostics.log('gameplay settings:', { names: s.realNames, squads: s.squads2026, legends: s.legends2006, edges: s.realEdges, outs: s.realOuts, pitch: s.realPitches, sixes: s.moreSixes, cpuSixes: s.cpuSixes, weather: s.moreWeather,
     tabKeys: s.tabKeys, smooth: s.auto, smoothLevel: s.autoLevel });
 }
 
