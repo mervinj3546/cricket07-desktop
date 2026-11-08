@@ -13,8 +13,8 @@ const SQUADS = JSON.parse(fs.readFileSync(path.join(__dirname, 'squads-2026.json
 const { applySquads, legendsPatch, tintFsh, FAST_BOWLERS, fastBowlersPatch } = require('./squads');
 const { EDGES_ENTRY, EDGE_TUNING, MISSES_ENTRY, MISS_TUNING, BATPAD_ENTRY, BATPAD_TUNING, edgesPatch,
   PITCH_ENTRY, PITCH_TUNING, pitchPatch, SIXES_ENTRY, SIXES_TUNING, sixesPatch, WEATHER_ENTRY, WEATHER_TUNING, weatherPatch,
-  CPU_SIXES, shotPatch } = require('./gameplay');
-// the game's 830 shot files (Fewer CPU slogs changes their six-attempt values)
+  CPU_SIXES, PACING_ENTRY, pacingPatch, shotPatch } = require('./gameplay');
+// the game's 830 shot files (Realistic CPU batting changes their six-attempt values)
 const SHOT_FILES = JSON.parse(fs.readFileSync(path.join(__dirname, 'shot-attributes.json'), 'utf8'));
 // Fingerprint of the edge tuning: a game patched with older values is rebuilt when it changes
 const ED_VER = require('crypto').createHash('md5').update(JSON.stringify(EDGE_TUNING) + edgesPatch.toString()).digest('hex').slice(0, 8);
@@ -23,9 +23,9 @@ const OUT_VER = require('crypto').createHash('md5').update(JSON.stringify([MISS_
 // ... and the pitch and six-hitting tunings
 const PI_VER = require('crypto').createHash('md5').update(JSON.stringify(PITCH_TUNING) + pitchPatch.toString()).digest('hex').slice(0, 8);
 const SX_VER = require('crypto').createHash('md5').update(JSON.stringify(SIXES_TUNING) + sixesPatch.toString()).digest('hex').slice(0, 8);
-// ... and Weather variety and Fewer CPU slogs
+// ... and Weather variety and Realistic CPU batting (the pacing table and the shot files)
 const WX_VER = require('crypto').createHash('md5').update(JSON.stringify(WEATHER_TUNING) + weatherPatch.toString()).digest('hex').slice(0, 8);
-const CS_VER = require('crypto').createHash('md5').update(JSON.stringify(CPU_SIXES) + shotPatch.toString()).digest('hex').slice(0, 8);
+const CS_VER = require('crypto').createHash('md5').update(JSON.stringify(CPU_SIXES) + pacingPatch.toString() + shotPatch.toString()).digest('hex').slice(0, 8);
 const md5 = (t) => require('crypto').createHash('md5').update(t).digest('hex');
 // Legends kits: each Legends side's slot kit files (archive names are the MD5 of the path without its extension)
 // get the country's kit, recoloured (tint) or as it is
@@ -38,14 +38,14 @@ const SQ_VER = require('crypto').createHash('md5').update(JSON.stringify(SQUADS)
 const PAGE_JS = `async (NAMES, SQUADS, LIB, KITS, want) => {
   const { applySquads, legendsPatch, tintFsh, FAST_BOWLERS, fastBowlersPatch, edgesPatch, EDGES_ENTRY, EDGE_TUNING, MISSES_ENTRY, MISS_TUNING, BATPAD_ENTRY, BATPAD_TUNING,
     PITCH_ENTRY, PITCH_TUNING, pitchPatch, SIXES_ENTRY, SIXES_TUNING, sixesPatch, WEATHER_ENTRY, WEATHER_TUNING, weatherPatch,
-    CPU_SIXES, shotPatch, SHOT_FILES } = LIB;
+    CPU_SIXES, PACING_ENTRY, pacingPatch, shotPatch, SHOT_FILES } = LIB;
   const SHOTS = new Set(SHOT_FILES);
   const ENTRY = '113964e05e69ab31d264fb8f15c58e5c.cdf', REC = 360, MARK = '.names-original.json';
   // team list, kits, menu screens, kit textures (Legends); the fast-bowler list (current squads); the edge table (Realistic edges);
   // the misses and bat-pad tables (Realistic dismissals); deliveries (Livelier pitches); six hitting (More sixes);
-  // weather (Weather variety); the shot files (Fewer CPU slogs)
+  // weather (Weather variety); the pacing table and shot files (Realistic CPU batting)
   const EXTRA = legendsPatch('entries').concat(KITS.map((k) => k.entry), FAST_BOWLERS, EDGES_ENTRY, MISSES_ENTRY, BATPAD_ENTRY, PITCH_ENTRY, SIXES_ENTRY,
-    WEATHER_ENTRY, SHOT_FILES);
+    WEATHER_ENTRY, PACING_ENTRY, SHOT_FILES);
   const root = await navigator.storage.getDirectory();
   let dir, fh;
   try { dir = await root.getDirectoryHandle('c07game'); fh = await (await dir.getDirectoryHandle('Data')).getFileHandle('data.gob'); }
@@ -175,6 +175,7 @@ const PAGE_JS = `async (NAMES, SQUADS, LIB, KITS, want) => {
       : n === PITCH_ENTRY ? want.pitch && pitchPatch(await original(...m.extra[n]), PITCH_TUNING)
       : n === SIXES_ENTRY ? want.sixes && sixesPatch(await original(...m.extra[n]), SIXES_TUNING)
       : n === WEATHER_ENTRY ? want.weather && weatherPatch(await original(...m.extra[n]), WEATHER_TUNING)
+      : n === PACING_ENTRY ? want.cpuSixes && pacingPatch(await original(...m.extra[n]), CPU_SIXES.six)
       : SHOTS.has(n) ? want.cpuSixes && shotPatch(await original(...m.extra[n]), CPU_SIXES)
       : want.legends && legendsPatch(n, await original(...m.extra[n]), SQUADS);
     if (changed) files.push([where[n].pos, pack(changed)]);
@@ -216,7 +217,8 @@ function names(win, want) {
     PITCH_ENTRY: ${JSON.stringify(PITCH_ENTRY)}, PITCH_TUNING: ${JSON.stringify(PITCH_TUNING)}, pitchPatch: ${pitchPatch.toString()},
     SIXES_ENTRY: ${JSON.stringify(SIXES_ENTRY)}, SIXES_TUNING: ${JSON.stringify(SIXES_TUNING)}, sixesPatch: ${sixesPatch.toString()},
     WEATHER_ENTRY: ${JSON.stringify(WEATHER_ENTRY)}, WEATHER_TUNING: ${JSON.stringify(WEATHER_TUNING)}, weatherPatch: ${weatherPatch.toString()},
-    CPU_SIXES: ${JSON.stringify(CPU_SIXES)}, shotPatch: ${shotPatch.toString()}, SHOT_FILES: ${JSON.stringify(SHOT_FILES)} })`;
+    CPU_SIXES: ${JSON.stringify(CPU_SIXES)}, PACING_ENTRY: ${JSON.stringify(PACING_ENTRY)}, pacingPatch: ${pacingPatch.toString()},
+    shotPatch: ${shotPatch.toString()}, SHOT_FILES: ${JSON.stringify(SHOT_FILES)} })`;
   return win.webContents.executeJavaScript(
     `(${PAGE_JS})(${JSON.stringify(NAMES)}, ${JSON.stringify(SQUADS)}, ${lib}, ${JSON.stringify(KITS)}, ${JSON.stringify(want)})`);
 }

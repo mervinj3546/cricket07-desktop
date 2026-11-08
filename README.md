@@ -85,6 +85,9 @@ The game only remembers changes you save there.
   damp pitches help seam bowlers more.
 - **More sixes in short games.** Switch on **More sixes in short games**: sixes are easier to time in limited-overs
   matches, as in today's cricket. Test matches are unchanged.
+- **Realistic CPU batting.** Switch on **Realistic CPU batting**: the CPU no longer tries to hit every ball for six
+  at the end of an innings. Weak and defensive batsmen play within their ability, so a tail-ender can't slog your best
+  bowler around. A six attempt can also find the edge. Your own batting is unchanged.
 - **Today's fast bowlers at their real pace.** With current squads on, Bumrah, Starc, Wood, Nortje, Haris Rauf and
   the other quicks bowl at their own top speed.
 - **Legends teams.** With current squads on, switch on **Legends teams** to add a Legends category: India Legends with
