@@ -85,8 +85,8 @@ The game only remembers changes you save there.
   damp pitches help seam bowlers more.
 - **More sixes in short games.** Switch on **More sixes in short games**: sixes are easier to time in limited-overs
   matches, as in today's cricket. Test matches are unchanged.
-- **Weather variety.** Switch on **Weather variety**: overcast days at grounds that never had them in the original
-  (Australia, India, Bangladesh, South Africa, Sri Lanka, the West Indies, Zimbabwe), humid days in England and New Zealand.
+- **Weather variety.** Switch on **Weather variety**: humid days in England and New Zealand, and mild ones in Australia
+  and Barbados.
 - **Realistic CPU batting.** Switch on **Realistic CPU batting**: the CPU no longer tries to hit every ball for six
   at the end of an innings. Weak and defensive batsmen play within their ability, so a tail-ender can't slog your best
   bowler around. A six attempt can also find the edge. Your own batting is unchanged.
