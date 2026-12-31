@@ -7,7 +7,7 @@ type 0 aggressive, 1 moderate, 2 defensive). Each player's type is stored in his
 player kept the type of the 2006 player his record was copied from, so Bumrah batted like a moderate (his model's
 type) and Kohli like an aggressive slugger.
 
-Each player in `squads-2026.json` now has a 9th element, the batting style (`"AGG"`, `"MOD"` or `"DEF"`), and
+Each player in `squads-2026.json` now has a 10th element, the batting style (`"AGG"`, `"MOD"` or `"DEF"`), and
 `applySquads` writes it into the record. The 8th element (commentary name id) is `null` where the player has none.
 
 ## The field
