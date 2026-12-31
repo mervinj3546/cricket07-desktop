@@ -12,6 +12,7 @@ const { takeScreenshot, showScreenshots } = require('./screenshot');
 const { names, stateFor } = require('./names');
 const updates = require('./updates');
 const diagnostics = require('./diagnostics');
+const sessionLog = require('./sessionlog');
 
 const REMOTE = 'https://cricket07.dhaiwat.com/';
 const SCHEME = 'c07';
@@ -344,6 +345,7 @@ async function startGame(beforePlay) {
   // safe graphics: leave out the heaviest extras too (4× MSAA, texture upscale), so they can't be what stops the picture
   const query = gfxQuery(diagnostics.level() > 0 ? { ...applied, msaa: false, upscale: false } : applied);
   diagnostics.log('starting the game:', query || '(default graphics)');
+  sessionLog.gameStart(applied);
   await win.loadURL(START_URL + '?' + query).catch((err) => diagnostics.log('page load:', err.message));
   logAdapter();
   let lastStatus = '';
@@ -552,6 +554,7 @@ function createWindow() {
     if (run) { event.preventDefault(); run(); }
   });
 
+  sessionLog.watch(win);
   startGame();
   autoCheckUpdates();   // once per launch, whether or not the game starts (a newer engine may be the fix)
 }
