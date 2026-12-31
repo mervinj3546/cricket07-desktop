@@ -90,6 +90,9 @@ The game only remembers changes you save there.
   matches, as in today's cricket. Test matches are unchanged.
 - **Weather variety.** Switch on **Weather variety**: humid days in England and New Zealand, and mild ones in Australia
   and Barbados.
+- **Realistic CPU batting.** Switch on **Realistic CPU batting**: the CPU no longer tries to hit every ball for six
+  at the end of an innings. Weak and defensive batsmen play within their ability, so a tail-ender can't slog your best
+  bowler around. A six attempt can also find the edge. Your own batting is unchanged.
 - **Today's fast bowlers at their real pace.** With current squads on, Bumrah, Starc, Wood, Nortje, Haris Rauf and
   the other quicks bowl at their own top speed.
 - **Legends teams.** With current squads on, switch on **Legends teams** to add a Legends category: India Legends with

@@ -1,6 +1,6 @@
 // Gameplay tuning, applied by names.js to the app's copy of Data/data.gob (settings realEdges, "Realistic edges",
-// realOuts, "Realistic dismissals", realPitches, "Livelier pitches", moreSixes, "More sixes in short games", and
-// moreWeather, "Weather variety").
+// realOuts, "Realistic dismissals", realPitches, "Livelier pitches", moreSixes, "More sixes in short games",
+// moreWeather, "Weather variety", and cpuSixes, "Realistic CPU batting": the pacing table plus the 830 shot files).
 //
 // The edge table (an XML file in the archive, written by HB Studios) scales each shot's chance of an edge, by
 // batter (Human, CPU), match length, difficulty and timing zone (Start, Early, Ideal, Late, End; Start and End
@@ -248,5 +248,143 @@ function tunings(want) {
     batpad: table(want.outs, BATPAD_TUNING, 'batpad'), pitch: c ? c.pitch : want.pitch ? PITCH_TUNING : null };
 }
 
-if (typeof module !== 'undefined') module.exports = { CHALLENGE, tunings, WEATHER_ENTRY, WEATHER_TUNING, weatherPatch, EDGES_ENTRY, EDGE_TUNING, MISSES_ENTRY, MISS_TUNING, BATPAD_ENTRY, BATPAD_TUNING, edgesPatch,
+// Fewer CPU slogs / realistic CPU batting (cpuSixes): the CPU's shot *choice* is not in the shot files. The pacing
+// table (an XML-like config inside the archive) picks defensive, moderate, aggressive or six-hit for each ball from
+// the innings, the phase (0 = start, 6 = end) and the batsman's type (0 = aggressive, 1 = moderate, 2 = defensive).
+// In the original the end of a T20 gives even a defensive batsman a 93% six-hit weight, so a weak batsman slogged
+// every ball at the death. This scales that six weight down by phase and type, and moves the weight to the
+// aggressive/moderate ground shots. Also, each of the game's 830 shot files (listed in shot-attributes.json) has AI
+// values for a six attempt: EdgeModifier6 (chance of an edge or miscue; the original equals the ordinary shot's, so a
+// slog risks nothing extra) and Reward6 (how much the CPU values it). A six attempt edges more often and is valued
+// less. Your own shots are unchanged.
+// One table per match length (10, 20, 45 and 50 overs), then 7 phases x 3 batsman types (aggressive, moderate,
+// defensive): the share of the original six weight kept. A 10-over game should still be a slog at the death; a
+// 50-over game should be more controlled. Keep the T20 row as the reference for how the others should feel.
+const PACING_SIX = {
+  10: [
+    [0.90, 0.75, 0.55],
+    [0.85, 0.70, 0.50],
+    [0.80, 0.60, 0.40],
+    [0.70, 0.50, 0.32],
+    [0.60, 0.40, 0.24],
+    [0.50, 0.32, 0.18],
+    [0.40, 0.26, 0.14],
+  ],
+  20: [
+    [0.85, 0.70, 0.50],
+    [0.80, 0.65, 0.45],
+    [0.75, 0.55, 0.35],
+    [0.65, 0.45, 0.28],
+    [0.55, 0.35, 0.20],
+    [0.45, 0.28, 0.15],
+    [0.35, 0.22, 0.12],
+  ],
+  45: [
+    [0.80, 0.65, 0.45],
+    [0.75, 0.60, 0.40],
+    [0.70, 0.50, 0.32],
+    [0.60, 0.42, 0.25],
+    [0.50, 0.32, 0.18],
+    [0.40, 0.25, 0.13],
+    [0.30, 0.18, 0.10],
+  ],
+  50: [
+    [0.80, 0.65, 0.45],
+    [0.75, 0.60, 0.40],
+    [0.70, 0.50, 0.32],
+    [0.60, 0.42, 0.25],
+    [0.50, 0.32, 0.18],
+    [0.40, 0.25, 0.13],
+    [0.30, 0.18, 0.10],
+  ],
+};
+const PACING_ENTRY = '2bb7ad25c9aa96dc7b6f670d84a4df83.big';   // BIGF of 4 oneday*.cfg pacing files (25 entries)
+// Rewrites the four oneday*.cfg files in that BIGF. The inner files are plain text, but their sizes change, so the
+// outer index is rebuilt. Returns null if the archive isn't laid out as expected (then the original stays).
+function pacingPatch(bytes, TUNING) {
+  const u32 = (o) => (bytes[o] << 24 | bytes[o + 1] << 16 | bytes[o + 2] << 8 | bytes[o + 3]) >>> 0;
+  const text = (o, n) => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(bytes[o + i]); return s; };
+  if (text(0, 4) !== 'BIGF') return null;
+  const count = u32(8), indexEnd = u32(12);
+  if (count < 1 || count > 200 || indexEnd < 16 || indexEnd > bytes.length) return null;
+  const entries = [];
+  let p = 16;
+  for (let k = 0; k < count; k++) {
+    const off = u32(p), size = u32(p + 4);
+    let e = p + 8; while (e < indexEnd && bytes[e]) e++;
+    if (e >= indexEnd) return null;
+    entries.push({ name: text(p + 8, e - p - 8), off, size });
+    p = e + 1;
+  }
+  if (p !== indexEnd) return null;
+  for (const e of entries) {
+    if (e.off + e.size > bytes.length) return null;
+    const file = /^oneday(\d+)\.cfg$/.exec(e.name);
+    if (!file) continue;
+    const tuning = TUNING[+file[1]];
+    if (!tuning) continue;
+    const lines = text(e.off, e.size).split('\n');
+    let phase = -1, type = -1, at = {};
+    for (let i = 0; i < lines.length; i++) {
+      const sp = /^\s*StrokeProb\s+(\d+)\s+(\d+)\s+(\d+)/.exec(lines[i]);
+      if (sp) { phase = +sp[2]; type = +sp[3]; at = {}; continue; }
+      const a = /^(\s*)(Def|Mod|Agg|Six)(\s+)(\d+)/.exec(lines[i]);
+      if (!a || phase < 0) continue;
+      at[a[2]] = { i, start: a[0].length - a[4].length, n: a[4].length, v: +a[4] };
+      if (a[2] !== 'Six' || !at.Agg || !at.Mod) continue;
+      const factor = tuning[phase] && tuning[phase][type];
+      if (!factor || factor >= 1 || at.Six.v <= 0) continue;
+      const six = Math.max(1, Math.round(at.Six.v * factor));
+      const removed = at.Six.v - six, toAgg = Math.round(removed * 0.8);
+      const agg = Math.min(65535, at.Agg.v + toAgg);
+      const mod = Math.min(65535, at.Mod.v + removed - toAgg);
+      const set = (x, v) => { lines[x.i] = lines[x.i].slice(0, x.start) + v + lines[x.i].slice(x.start + x.n); };
+      set(at.Six, six); set(at.Agg, agg); set(at.Mod, mod);
+    }
+    e.text = lines.join('\n');
+  }
+  // Rebuild the outer BIGF: header, index (same names), one zero byte after the index, then each file and a zero
+  // separator, then 0xEA. The header's size field is the offset of that last byte (the original is laid out so).
+  let total = indexEnd + 1;
+  for (const e of entries) total += (e.text !== undefined ? e.text.length : e.size) + 1;
+  const out = new Uint8Array(total + 1);
+  out.set([66, 73, 71, 70], 0);
+  const put32 = (o, v) => { out[o] = v >>> 24 & 255; out[o + 1] = v >>> 16 & 255; out[o + 2] = v >>> 8 & 255; out[o + 3] = v & 255; };
+  put32(4, total); put32(8, count); put32(12, indexEnd);
+  let q = 16, pos = indexEnd + 1;
+  for (const e of entries) {
+    let data;
+    if (e.text === undefined) { data = new Uint8Array(e.size); data.set(bytes.subarray(e.off, e.off + e.size)); }
+    else { data = new Uint8Array(e.text.length); for (let i = 0; i < data.length; i++) data[i] = e.text.charCodeAt(i) & 255; }
+    put32(q, pos); put32(q + 4, data.length);
+    for (let i = 0; i < e.name.length; i++) out[q + 8 + i] = e.name.charCodeAt(i);
+    out[q + 8 + e.name.length] = 0;
+    q += 9 + e.name.length;
+    out.set(data, pos);
+    pos += data.length;
+    out[pos++] = 0;
+  }
+  out[pos] = 0xea;
+  return out;
+}
+const CPU_SIXES = { edge6: 1.5, reward6: 0.75, six: PACING_SIX };
+// One shot file with those changes (bytes in, bytes out), or null if it has no AI line laid out as expected.
+function shotPatch(bytes, SHOTS) {
+  let text = '';
+  for (let i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+  const line = /<AI\s[^>]*\/>/.exec(text);
+  if (!line) return null;
+  const num = (name) => { const m = new RegExp('\\s' + name + '="(-?[0-9.]+)"').exec(line[0]); return m ? +m[1] : null; };
+  const edge = num('EdgeModifier'), reward6 = num('Reward6');
+  if (edge === null || num('EdgeModifier6') === null || reward6 === null) return null;
+  const ai = line[0]
+    .replace(/(\sEdgeModifier6=")-?[0-9.]+"/, (_m, a) => `${a}${Math.round(edge * SHOTS.edge6)}"`)
+    .replace(/(\sReward6=")-?[0-9.]+"/, (_m, a) => `${a}${(reward6 * SHOTS.reward6).toFixed(6)}"`);
+  const out = text.slice(0, line.index) + ai + text.slice(line.index + line[0].length);
+  const res = new Uint8Array(out.length);
+  for (let i = 0; i < out.length; i++) res[i] = out.charCodeAt(i) & 255;
+  return res;
+}
+
+if (typeof module !== 'undefined') module.exports = { CPU_SIXES, PACING_ENTRY, PACING_SIX, pacingPatch, shotPatch, CHALLENGE, tunings, WEATHER_ENTRY, WEATHER_TUNING, weatherPatch, EDGES_ENTRY, EDGE_TUNING, MISSES_ENTRY, MISS_TUNING, BATPAD_ENTRY, BATPAD_TUNING, edgesPatch,
   PITCH_ENTRY, PITCH_TUNING, pitchPatch, SIXES_ENTRY, SIXES_TUNING, sixesPatch };
