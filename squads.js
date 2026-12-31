@@ -12,6 +12,9 @@
 // record (licensed real faces are swapped for a generic one from the same country).
 // With legends on, the 2006 squad players are left as they are (ten other teams become the Legends sides, copied
 // from the 2006 squads) and the 2026 players take over the records of players found only in those ten teams.
+// SQUADS.extra does the same for the other real teams (states, counties, A sides, World XIs...): a player already in
+// one of the ten main squads is shared, as the original game does, and the rest take records no kept team uses.
+// Shirt numbers are 20 bytes at +2784 of the team block, one for each squad place.
 function applySquads(orig, out, SQUADS, legends) {
   const REC = 360, BASE = 4, PLAYERS = 1200, TEAMS = 432004, TEAM = 2808;
   const UP = [0, 2, 4, 6, 7, 8, 10, 11, 12, 14, 16, 17, 19, 21, 23, 24, 25, 26, 28, 29, 31, 32, 34, 35, 37, 38, 40, 41, 43, 44, 46,
@@ -72,7 +75,8 @@ function applySquads(orig, out, SQUADS, legends) {
     const L = SQUADS.legends, taken = new Set(L.teams.map((t) => t.block)), inTeams = new Map();
     for (let t = 0; t < 63; t++) for (const id of squadOf(t)) if (id > 0) inTeams.set(id, (inTeams.get(id) || new Set()).add(t));
     const national = new Set(SQUADS.teams.flatMap((t) => squadOf(t.team)));
-    const free = (ok) => info.map((p) => i16(orig, at(p.i))).filter((id) => !national.has(id) && [...(inTeams.get(id) || [])].every(ok));
+    const free = (ok) => info.map((p) => i16(orig, at(p.i))).filter((id) => !national.has(id)
+      && inTeams.has(id) && [...inTeams.get(id)].every(ok));   // in no team: the umpires and a placeholder
     donors = [...new Set([...free((t) => taken.has(t)), ...L.spare.flatMap((s) => free((t) => taken.has(t) || t === s))])];
     // the Legends teams: the 2006 squad, captain and shirt numbers, under the team's own id
     for (const t of L.teams) {
@@ -82,61 +86,115 @@ function applySquads(orig, out, SQUADS, legends) {
     }
   }
 
+  const teamCountry = (list) => {
+    const nats = list.map((id) => u32(orig, at(byId.get(id)) + 216));
+    return nats.sort((x, y) => nats.filter((v) => v === y).length - nats.filter((v) => v === x).length)[0];
+  };
+  // writes one 2026 player into the record with this id
+  const write = ([name, role, hand, bowlType, bat, bowl, dob, comm, model, style], id, nat, face) => {
+    const want = { type: TYPE[role], bowl: BOWLT[bowlType], left: hand === 'L' ? 1 : 0 };
+    const isLeftBowl = [1, 3, 4, 6, 8].includes(want.bowl) ? 1 : 0;
+    let best = null;
+    if (model) best = pool.find((p) => p.name === model || p.name.includes(model)) || null;
+    if (!best) {
+      let score = -1e9;
+      for (const p of pool) {
+        const sc = (p.type === want.type) * 100 + (p.bowl === want.bowl) * 60 + (p.left === want.left) * 40
+          + (p.leftBowl === isLeftBowl) * 80
+          - Math.abs(p.bat - bat) - Math.abs(p.bowling - bowl);
+        if (sc > score) { score = sc; best = p; }
+      }
+    }
+    const r = at(byId.get(id)), t = at(best.i);
+    out.set(orig.subarray(t, t + REC), r);
+    put16(out, r, id);                                      // keep the record's id (squads point at it)
+    put16(out, r + 2, comm ?? 0xffff);                      // commentary name (none unless the game has one)
+    out.fill(0, r + 4, r + 20);
+    for (let c = 0; c < name.length && c < 15; c++) out[r + 4 + c] = name.charCodeAt(c);
+    out.fill(0, r + 20, r + 100);                           // career stats: start fresh
+    const tBat = UP[six(orig, t + 108, 1)], tBowl = best.bowling;
+    for (const [o, f] of BAT) setSix(out, r + o, f, raw(UP[six(orig, t + o, f)] + bat - tBat));
+    // the game sends a keeper with an overall batting skill above 79 in to open (as Gilchrist did), so
+    // keepers who don't open keep their shot ratings but have the overall skill held at 79
+    if (role === 'WK' || role === 'WKB') setSix(out, r + 108, 1, Math.min(six(out, r + 108, 1), raw(79)));
+    for (const [o, f] of BOWL) setSix(out, r + o, f, raw(UP[six(orig, t + o, f)] + bowl - tBowl));
+    out[r + 351] = (out[r + 351] & 0xf0) | want.type;
+    out[r + 132] = (out[r + 132] & 0xf0) | want.bowl;
+    out[r + 133] = (out[r + 133] & 0xfc) | want.left | (isLeftBowl << 1);
+    // batting position (the game orders the batting from it): opener, middle, lower order or tail
+    const pos = role === 'OB' || role === 'OWK' ? 0 : ['OBW', 'BWL', 'SB'].includes(role) ? (bat >= 50 ? 2 : 3) : 1;
+    out[r + 130] = (out[r + 130] & 0x7f) | (pos === 1 || pos === 2 ? 0x80 : 0);
+    out[r + 131] = (out[r + 131] & 0xfe) | (pos >= 2 ? 1 : 0);
+    setStyle(out, r, style ?? defaultStyle(role, bat));
+    styles[Object.keys(STYLE)[(out[r + 131] & STYLE_MASK) >> 3]]++;   // read back
+    put32(out, r + 216, nat);
+    put16(out, r + 356, face >= 40000 ? face : genericFace(nat));
+    if (dob) { const [y, m, d] = dob.split('-').map(Number); out[r + 348] = d; out[r + 349] = m - 1; out[r + 350] = y - 1900; }
+  };
+  const setNumbers = (b, numbers) => { if (numbers) numbers.forEach((n, k) => { out[b + 2784 + k] = n; }); };
+  const recordOf = new Map();                                 // 2026 player's name -> record id
+
   for (const team of SQUADS.teams) {
     const b = TEAMS + team.team * TEAM;
     const old = squadOf(team.team);
     if (old.some((id) => !byId.has(id))) throw new Error(`team ${team.team}: unexpected squad`);
     // the country of the 2006 squad (most common nationality), for players moved into other records
-    const nats = old.map((id) => u32(orig, at(byId.get(id)) + 216));
-    const teamNat = nats.sort((x, y) => nats.filter((v) => v === y).length - nats.filter((v) => v === x).length)[0];
+    const teamNat = teamCountry(old);
     const ids = [];
-    team.players.forEach(([name, role, hand, bowlType, bat, bowl, dob, comm, model, style], k) => {
-      const want = { type: TYPE[role], bowl: BOWLT[bowlType], left: hand === 'L' ? 1 : 0 };
-      const isLeftBowl = [1, 3, 4, 6, 8].includes(want.bowl) ? 1 : 0;
-      let best = null;
-      if (model) best = pool.find((p) => p.name === model || p.name.includes(model)) || null;
-      if (!best) {
-        let score = -1e9;
-        for (const p of pool) {
-          const sc = (p.type === want.type) * 100 + (p.bowl === want.bowl) * 60 + (p.left === want.left) * 40
-            + (p.leftBowl === isLeftBowl) * 80
-            - Math.abs(p.bat - bat) - Math.abs(p.bowling - bowl);
-          if (sc > score) { score = sc; best = p; }
-        }
-      }
+    team.players.forEach((p, k) => {
       const id = ids[k] = donors ? donors.shift() : old[k];
       if (id === undefined) throw new Error('not enough free player records');
-      const r = at(byId.get(id)), t = at(best.i);
-      const nat = donors ? teamNat : u32(orig, r + 216), face = donors ? 0 : u16(orig, r + 356);
-      out.set(orig.subarray(t, t + REC), r);
-      put16(out, r, id);                                      // keep the record's id (squads point at it)
-      put16(out, r + 2, comm ?? 0xffff);                      // commentary name (none unless the game has one)
-      out.fill(0, r + 4, r + 20);
-      for (let c = 0; c < name.length && c < 15; c++) out[r + 4 + c] = name.charCodeAt(c);
-      out.fill(0, r + 20, r + 100);                           // career stats: start fresh
-      const tBat = UP[six(orig, t + 108, 1)], tBowl = best.bowling;
-      for (const [o, f] of BAT) setSix(out, r + o, f, raw(UP[six(orig, t + o, f)] + bat - tBat));
-      // the game sends a keeper with an overall batting skill above 79 in to open (as Gilchrist did), so
-      // keepers who don't open keep their shot ratings but have the overall skill held at 79
-      if (role === 'WK' || role === 'WKB') setSix(out, r + 108, 1, Math.min(six(out, r + 108, 1), raw(79)));
-      for (const [o, f] of BOWL) setSix(out, r + o, f, raw(UP[six(orig, t + o, f)] + bowl - tBowl));
-      out[r + 351] = (out[r + 351] & 0xf0) | want.type;
-      out[r + 132] = (out[r + 132] & 0xf0) | want.bowl;
-      out[r + 133] = (out[r + 133] & 0xfc) | want.left | (isLeftBowl << 1);
-      // batting position (the game orders the batting from it): opener, middle, lower order or tail
-      const pos = role === 'OB' || role === 'OWK' ? 0 : ['OBW', 'BWL', 'SB'].includes(role) ? (bat >= 50 ? 2 : 3) : 1;
-      out[r + 130] = (out[r + 130] & 0x7f) | (pos === 1 || pos === 2 ? 0x80 : 0);
-      out[r + 131] = (out[r + 131] & 0xfe) | (pos >= 2 ? 1 : 0);
-      setStyle(out, r, style ?? defaultStyle(role, bat));
-      styles[Object.keys(STYLE)[(out[r + 131] & STYLE_MASK) >> 3]]++;   // read back
-      put32(out, r + 216, nat);
-      put16(out, r + 356, face >= 40000 ? face : genericFace(nat));
-      if (dob) { const [y, m, d] = dob.split('-').map(Number); out[r + 348] = d; out[r + 349] = m - 1; out[r + 350] = y - 1900; }
+      const r = at(byId.get(id));
+      write(p, id, donors ? teamNat : u32(orig, r + 216), donors ? 0 : u16(orig, r + 356));
+      recordOf.set(p[0], id);
     });
     ids.forEach((id, k) => put16(out, b + 2 * k, id));
     const cap = team.players.findIndex((p) => p[0] === team.captain);
     if (cap >= 0) put16(out, b + 46, ids[cap]);
+    setNumbers(b, team.numbers);
   }
+
+  // The other real teams. With legends on, the ten teams that became Legends sides are left out.
+  const legendBlocks = new Set(legends ? SQUADS.legends.teams.map((t) => t.block) : []);
+  let extra = (SQUADS.extra ? SQUADS.extra.teams : []).filter((t) => !legendBlocks.has(t.team));
+  const newPlayers = new Map((SQUADS.extra ? SQUADS.extra.players : []).map((p) => [p[0], p]));
+  // records the updated teams can use: listed by some team (the few others are the umpires and a placeholder),
+  // but not by the main squads, the Legends sides or a team that stays as it was
+  const freeFor = (teams) => {
+    const updated = new Set(teams.map((t) => t.team)), keep = new Set(recordOf.values()), listed = new Set();
+    for (const t of SQUADS.teams) for (const id of squadOf(t.team)) keep.add(id);
+    for (let t = 0; t < 63; t++) for (const id of squadOf(t)) {
+      if (byId.has(id)) listed.add(id);
+      if (!updated.has(t) && !legendBlocks.has(t)) keep.add(id);
+    }
+    return [...listed].filter((id) => !keep.has(id));
+  };
+  const short = (teams) => new Set(teams.flatMap((t) => t.players).filter((n) => !recordOf.has(n))).size - freeFor(teams).length;
+  // too few records (only with legends on): leave out the team that helps most, the later one if equal
+  while (extra.length && short(extra) > 0) {
+    let best = null, least = Infinity;
+    for (const t of extra) { const left = short(extra.filter((x) => x !== t)); if (left <= least) { least = left; best = t; } }
+    extra = extra.filter((x) => x !== best);
+  }
+  const free = freeFor(extra);
+  const spare = new Set(free);
+  for (const team of extra) {
+    const b = TEAMS + team.team * TEAM, old = squadOf(team.team), nat = teamCountry(old.filter((id) => byId.has(id)));
+    const ids = team.players.map((name) => {
+      if (recordOf.has(name)) return recordOf.get(name);
+      const p = newPlayers.get(name);
+      if (!p) throw new Error(`team ${team.team}: unknown player ${name}`);
+      const id = spare.values().next().value;
+      spare.delete(id);
+      write(p, id, nat, 0);
+      recordOf.set(name, id);
+      return id;
+    });
+    ids.forEach((id, k) => put16(out, b + 2 * k, id));
+    put16(out, b + 46, ids[Math.max(0, team.players.indexOf(team.captain))]);
+    setNumbers(b, team.numbers);
+  }
+  if (SQUADS.extra) console.info(`[squads] other teams: ${extra.length} of ${SQUADS.extra.teams.length} updated, ${spare.size} records spare`);
   console.info(`[squads] batting styles: ${styles.AGG} aggressive, ${styles.MOD} moderate, ${styles.DEF} defensive`);
   return out;
 }
@@ -264,6 +322,13 @@ function fastBowlersPatch(bytes, out, SQUADS) {
   for (const t of SQUADS.teams) for (let k = 0; k < 20; k++) {
     const o = TEAMS + t.team * TEAM + 2 * k;
     taken.add(((out[o] | out[o + 1] << 8) << 16) >> 16);
+  }
+  if (SQUADS.extra) {        // and those that hold the other teams' new players
+    const names = new Set(SQUADS.extra.players.map((p) => p[0]));
+    for (let o = 4; o < TEAMS; o += 360) {
+      let name = ''; for (let c = 4; c < 19 && out[o + c]; c++) name += String.fromCharCode(out[o + c]);
+      if (names.has(name)) taken.add(((out[o] | out[o + 1] << 8) << 16) >> 16);
+    }
   }
   const lines = text.split('\n');
   if (!lines.some((l) => /<Bowler\s+ID\s*=/.test(l))) return null;

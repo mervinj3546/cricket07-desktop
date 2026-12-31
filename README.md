@@ -77,7 +77,9 @@ The game only remembers changes you save there.
 - **Real player names.** The original game used made-up names for many players (S.Tendehar for Sachin
   Tendulkar, D.Dhenier for MS Dhoni). This app shows the real names for 394 players.
 - **Today's players, if you want them.** Switch on **Current squads (2026)** in Settings to play with Kohli, Bumrah,
-  Root, Babar, Cummins and the rest for the 10 main teams. Switch it off for the original 2006 squads.
+  Root, Babar, Cummins and the rest for the 10 main teams, plus today's counties, states, A sides, World XIs and
+  smaller nations, with their own shirt numbers. Switch it off for the original 2006 squads. (With Legends teams on,
+  the A sides become the Legends and a few other teams keep their 2006 squads.)
 - **Challenge: Tough or Very tough.** Batting too easy? Choose a level in **Settings → Gameplay**: when you mistime a shot
   you miss or edge the ball more often, and pitches are livelier for both teams. It adds to the game's own difficulty.
 - **Realistic edges.** Switch on **Realistic edges** in Settings: a mistimed shot finds the
