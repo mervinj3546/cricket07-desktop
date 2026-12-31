@@ -156,7 +156,9 @@ function applySquads(orig, out, SQUADS, legends) {
 
   // The other real teams. With legends on, the ten teams that became Legends sides are left out.
   const legendBlocks = new Set(legends ? SQUADS.legends.teams.map((t) => t.block) : []);
-  let extra = (SQUADS.extra ? SQUADS.extra.teams : []).filter((t) => !legendBlocks.has(t.team));
+  let extra = (SQUADS.extra ? SQUADS.extra.teams : []).filter((t) => !legendBlocks.has(t.team))
+    // a side that shares another's squad with legends on, as there are fewer records (Border: Gauteng's)
+    .map((t) => legends && t.legendsSquadOf !== undefined ? { ...SQUADS.extra.teams.find((x) => x.team === t.legendsSquadOf), team: t.team, name: t.name } : t);
   const newPlayers = new Map((SQUADS.extra ? SQUADS.extra.players : []).map((p) => [p[0], p]));
   // records the updated teams can use: listed by some team (the few others are the umpires and a placeholder),
   // but not by the main squads, the Legends sides or a team that stays as it was
@@ -170,10 +172,14 @@ function applySquads(orig, out, SQUADS, legends) {
     return [...listed].filter((id) => !keep.has(id));
   };
   const short = (teams) => new Set(teams.flatMap((t) => t.players).filter((n) => !recordOf.has(n))).size - freeFor(teams).length;
-  // too few records (only with legends on): leave out the team that helps most, the later one if equal
-  while (extra.length && short(extra) > 0) {
+  // too few records (only with legends on): leave out the team that helps most, the later one
+  // if equal. Never a team whose own records went to the main squads: it would field those players instead.
+  const used = new Set(recordOf.values());
+  const canStay = (t) => !squadOf(t.team).some((id) => used.has(id) && !SQUADS.teams.some((n) => squadOf(n.team).includes(id)));
+  while (short(extra) > 0) {
     let best = null, least = Infinity;
-    for (const t of extra) { const left = short(extra.filter((x) => x !== t)); if (left <= least) { least = left; best = t; } }
+    for (const t of extra.filter(canStay)) { const left = short(extra.filter((x) => x !== t)); if (left <= least) { least = left; best = t; } }
+    if (!best) throw new Error('not enough free player records for the other teams');
     extra = extra.filter((x) => x !== best);
   }
   const free = freeFor(extra);
