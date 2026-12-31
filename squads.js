@@ -8,7 +8,7 @@
 //
 // A new player starts as a copy of the existing player whose style is closest (same role, bowling type and
 // batting hand, similar level), so actions and shot habits fit. Then: name, commentary name, ratings, age,
-// role, batting position, bowling type and batting hand are set; career stats are cleared; nationality and face stay with the
+// role, batting position, batting style, bowling type and batting hand are set; career stats are cleared; nationality and face stay with the
 // record (licensed real faces are swapped for a generic one from the same country).
 // With legends on, the 2006 squad players are left as they are (ten other teams become the Legends sides, copied
 // from the 2006 squads) and the 2026 players take over the records of players found only in those ten teams.
@@ -28,6 +28,18 @@ function applySquads(orig, out, SQUADS, legends) {
   const BOWL = [[116, 1], [116, 2], [116, 3], [116, 4], [120, 0], [120, 1], [120, 2], [120, 3], [120, 4], [124, 0], [124, 1]];
   const TYPE = { BAT: 1, OB: 2, BWL: 3, SB: 4, ARS: 5, WK: 6, WKB: 7, OWK: 8, AR: 9, OBW: 10 };
   const BOWLT = { LS: 0, CH: 1, OS: 2, SLA: 3, LM: 4, RM: 5, LFM: 6, RFM: 7, LF: 8, RF: 9 };
+  // Batting style (the game's own Create Player "Style": Aggressive|Moderate|Defensive) = +131 bits 3-4. It is the
+  // batsman type (0-2) the CPU's shot pacing table (StrokeProb ... <type>) is chosen by. Bit 0 of the same byte is
+  // part of the batting position, so only bits 3-4 are touched.
+  const STYLE = { AGG: 0, MOD: 1, DEF: 2 }, STYLE_MASK = 0x18;
+  // a player without a style in the JSON: tail and weak batsmen defensive, the best top and middle order aggressive
+  const defaultStyle = (role, bat) => bat < 60 ? 'DEF' : role === 'OB' || role === 'OWK' ? (bat >= 85 ? 'AGG' : 'MOD')
+    : ['OBW', 'BWL', 'SB'].includes(role) ? 'MOD' : bat >= 88 ? 'AGG' : 'MOD';
+  const setStyle = (d, r, style) => {
+    if (!(style in STYLE)) throw new Error(`unknown batting style ${style}`);
+    d[r + 131] = (d[r + 131] & ~STYLE_MASK) | STYLE[style] << 3;
+  };
+  const styles = { AGG: 0, MOD: 0, DEF: 0 };
 
   const at = (i) => BASE + i * REC;
   const byId = new Map();
@@ -78,7 +90,7 @@ function applySquads(orig, out, SQUADS, legends) {
     const nats = old.map((id) => u32(orig, at(byId.get(id)) + 216));
     const teamNat = nats.sort((x, y) => nats.filter((v) => v === y).length - nats.filter((v) => v === x).length)[0];
     const ids = [];
-    team.players.forEach(([name, role, hand, bowlType, bat, bowl, dob, comm, model], k) => {
+    team.players.forEach(([name, role, hand, bowlType, bat, bowl, dob, comm, model, style], k) => {
       const want = { type: TYPE[role], bowl: BOWLT[bowlType], left: hand === 'L' ? 1 : 0 };
       const isLeftBowl = [1, 3, 4, 6, 8].includes(want.bowl) ? 1 : 0;
       let best = null;
@@ -115,6 +127,8 @@ function applySquads(orig, out, SQUADS, legends) {
       const pos = role === 'OB' || role === 'OWK' ? 0 : ['OBW', 'BWL', 'SB'].includes(role) ? (bat >= 50 ? 2 : 3) : 1;
       out[r + 130] = (out[r + 130] & 0x7f) | (pos === 1 || pos === 2 ? 0x80 : 0);
       out[r + 131] = (out[r + 131] & 0xfe) | (pos >= 2 ? 1 : 0);
+      setStyle(out, r, style ?? defaultStyle(role, bat));
+      styles[Object.keys(STYLE)[(out[r + 131] & STYLE_MASK) >> 3]]++;   // read back
       put32(out, r + 216, nat);
       put16(out, r + 356, face >= 40000 ? face : genericFace(nat));
       if (dob) { const [y, m, d] = dob.split('-').map(Number); out[r + 348] = d; out[r + 349] = m - 1; out[r + 350] = y - 1900; }
@@ -123,6 +137,7 @@ function applySquads(orig, out, SQUADS, legends) {
     const cap = team.players.findIndex((p) => p[0] === team.captain);
     if (cap >= 0) put16(out, b + 46, ids[cap]);
   }
+  console.info(`[squads] batting styles: ${styles.AGG} aggressive, ${styles.MOD} moderate, ${styles.DEF} defensive`);
   return out;
 }
 
